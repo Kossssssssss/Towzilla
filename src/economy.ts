@@ -8,7 +8,7 @@ export const DISTRICTS = [
 ] as const;
 export const D = { Suburb: 0, City: 1, Port: 2, Winter: 3, Desert: 4 } as const;
 
-export type UpId = 'rope' | 'engine' | 'magnet' | 'press' | 'nitro' | 'helper';
+export type UpId = 'rope' | 'engine' | 'magnet' | 'press' | 'helper';
 export interface UpDef {
   id: UpId;
   max: number;
@@ -20,7 +20,6 @@ export const UPGRADES: UpDef[] = [
   { id: 'engine', max: 16, base: 50, mul: 1.85 },
   { id: 'press', max: 18, base: 90, mul: 1.85 },
   { id: 'magnet', max: 8, base: 120, mul: 2.9 },
-  { id: 'nitro', max: 8, base: 100, mul: 2.7 },
   { id: 'helper', max: 5, base: 700, mul: 6 },
 ];
 
@@ -95,7 +94,7 @@ export interface Save {
 export function newSave(): Save {
   return {
     v: 1, money: 0,
-    up: { rope: 0, engine: 0, magnet: 0, press: 0, nitro: 0, helper: 0 },
+    up: { rope: 0, engine: 0, magnet: 0, press: 0, helper: 0 },
     trucks: ['truck'], truck: 'truck',
     open: [true, false, false, false, false], paid: [0, 0, 0, 0, 0],
     robotN: 0, stage: 0, stageKg: 0, goal: 0, goalN: 0, contracts: 0, best: 0, earned: 0,
@@ -116,8 +115,6 @@ export interface Stats {
   pull: number;
   strength: number;
   reach: number;
-  nitroTime: number;
-  nitroPow: number;
   price: number;
   sellRate: number;
 }
@@ -126,7 +123,6 @@ const ropeLinks = (l: number) => 5 + 2 * Math.min(l, 10) + 3 * Math.max(0, l - 1
 const engSpeed = (l: number) => 19 + 0.75 * l;
 const pressMul = (l: number) => 1 + 0.2 * l;
 const reach = (l: number) => 0.9 + 0.55 * l;
-const nitroTime = (l: number) => 1.5 + 0.35 * l;
 
 export function stats(s: Save): Stats {
   const t = TRUCKS.find((d) => d.id === s.truck) ?? TRUCKS[0];
@@ -136,10 +132,8 @@ export function stats(s: Save): Stats {
     maxSpeed: engSpeed(e) * t.speed,
     accel: (24 + e * 1.4) * t.speed,
     pull: 900 * Math.pow(1.48, e) * t.pull,
-    strength: 18 + s.up.rope * 0.6,
+    strength: 18 + s.up.rope * 1.1,
     reach: reach(s.up.magnet) + t.reach,
-    nitroTime: nitroTime(s.up.nitro),
-    nitroPow: 1.45 + 0.03 * s.up.nitro,
     price: pressMul(s.up.press) * t.price * (1 + ROBOT_BONUS * (s.stage + s.robotN * ROBOT.length)),
     sellRate: 1 + 0.08 * s.up.press,
   };
@@ -152,7 +146,6 @@ export function upValue(id: UpId, l: number): string {
     case 'engine': return String(Math.round(engSpeed(l) * 3.6));
     case 'press': return `×${pressMul(l).toFixed(1)}`;
     case 'magnet': return reach(l).toFixed(1);
-    case 'nitro': return nitroTime(l).toFixed(1);
     case 'helper': return String(l);
   }
 }

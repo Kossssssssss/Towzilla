@@ -369,7 +369,11 @@ export function yard(s: Site): void {
   s.solid(robot.x - 4.4, robot.x + 4.4, robot.z - 3, robot.z + 3.2);
   g.box(8.8, 0.5, 6.2, robot.x, CURB + 0.25, robot.z + 0.1, 0x8a8f96);
   for (let k = 0; k < 11; k++) g.box(0.8, 0.5, 0.1, robot.x - 4 + k * 0.8, CURB + 0.25, robot.z + 3.25, k % 2 ? P.DARK : P.YELLOW);
-  s.solid(garage.x - 5, garage.x + 5, garage.z - 4, garage.z + 4);
+  // гараж: задня стіна з верстаком, бічні стіни (справа — шини), стовпи біля в'їзду
+  s.solid(garage.x - 5, garage.x + 5, garage.z - 4, garage.z - 2.7);
+  s.solid(garage.x - 5, garage.x - 4.6, garage.z - 4, garage.z + 4);
+  s.solid(garage.x + 3.8, garage.x + 5, garage.z - 4, garage.z + 4);
+  s.solid(garage.x - 5, garage.x - 4, garage.z + 3.6, garage.z + 4);
   s.solid(crane.x - 1.1, crane.x + 1.1, crane.z - 1.1, crane.z + 1.1);
   // паркан із листів заліза
   const cols = [0x9c7a5a, 0xa98a66, 0x8d9499, 0xb0764a];

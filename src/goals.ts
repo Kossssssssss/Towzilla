@@ -5,7 +5,7 @@ import { KINDS } from './items';
 import { YARD } from './layout';
 import type { Game } from './main';
 
-export type GoalEvent = 'hook' | 'sell' | 'buy' | 'smash' | 'chain' | 'open' | 'rival' | 'drift' | 'truck';
+export type GoalEvent = 'hook' | 'sell' | 'buy' | 'smash' | 'chain' | 'open' | 'rival' | 'truck';
 
 interface Goal {
   ev: GoalEvent;
@@ -72,7 +72,6 @@ export class Goals {
       { ev: 'sell', n: 8, text: 'g_kind', arg: kind.id, reward: kind.price * 8 },
       { ev: 'chain', n: Math.max(8, Math.floor(max * 0.9)), text: 'g_chain', reward: 160 * k },
       { ev: 'rival', n: 2, text: 'g_rival', reward: 150 * k },
-      { ev: 'drift', n: 300, text: 'g_drift', reward: 100 * k },
     ];
     return all[(s.contracts + Math.floor(Math.random() * 2)) % all.length];
   }

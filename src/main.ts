@@ -7,16 +7,18 @@ import { D, DISTRICTS, TRUCKS, UPGRADES, fmt, newSave, robotNeed, stats, upCost,
 import { Fx } from './fx';
 import { Goals, tier } from './goals';
 import { Hud } from './hud';
-import { setLang, t, type Key } from './i18n';
+import { lang, setLang, t, type Key } from './i18n';
 import { endFrame, key, onFirstInput, tap } from './input';
 import { IS, Items, KINDS, type Item, type View } from './items';
 import { START, YARD, districtAt, groundY } from './layout';
+import { loadDone, loadProgress } from './loader';
 import * as P from './palette';
 import { Peds } from './peds';
 import { portal } from './portal';
 import { Props, type Prop, type PropDef } from './props';
+import { Ropes } from './rope';
 import { Sfx } from './sfx';
-import { HITCH_BACK, Tail } from './tail';
+import { Tail } from './tail';
 import { renderThumbs } from './thumbs';
 import { Touch } from './touch';
 import { Traffic } from './traffic';
@@ -27,7 +29,6 @@ import { Yard } from './yard';
 const SAVE_KEY = 'buksyr.save.v1';
 const PITCH = 0.98; // кут камери над горизонтом (~56°)
 const SKY = P.ZONE.map((z) => new THREE.Color(z.sky));
-const ROPES = 120;
 
 function loadSave(): Save {
   const s = newSave();
@@ -70,11 +71,10 @@ export class Game {
   private camDist = 30;
   private focus = new THREE.Vector3();
   private cine: { x: number; z: number; dist: number; t: number } | null = null;
-  private ropes: THREE.InstancedMesh;
+  private ropes: Ropes;
   private marker: THREE.Mesh;
   private target: { x: number; z: number } | null = null;
   private blob: THREE.Mesh;
-  private dummy = new THREE.Object3D();
   private v3 = new THREE.Vector3();
   private q: Item[] = [];
   private time = 0;
@@ -88,6 +88,8 @@ export class Game {
   private adT = 180;
   private lastSale = 0;
   private padDone = false;
+  /** Гравець попросив показати дорогу до гаража. */
+  toGarage = false;
   private gateT = 0;
   private tipT = 0;
   private skids: [number, number][] | null = null;
@@ -130,17 +132,14 @@ export class Game {
     this.scene.add(this.car.mesh);
     this.fx = new Fx(this.scene);
 
-    this.ropes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.12, 1).translate(0, 0, 0.5), new THREE.MeshLambertMaterial({ color: 0x4a3524 }), ROPES);
-    this.ropes.frustumCulled = false;
-    this.ropes.count = 0;
-    this.ropes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.ropes = new Ropes(this.scene);
     this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.7, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
     this.blob = new THREE.Mesh(
       new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2).scale(1.5, 1, 2.9),
       new THREE.MeshBasicMaterial({ color: 0x1c2636, transparent: true, opacity: 0.28, depthWrite: false }),
     );
     this.blob.visible = LOW;
-    this.scene.add(this.ropes, this.marker, this.blob);
+    this.scene.add(this.marker, this.blob);
 
     if (this.save.goal > 1) this.car.place(0, 10, 0);
     else this.car.place(START.x, START.z, START.h);
@@ -149,8 +148,6 @@ export class Game {
 
     this.hud = new Hud(this, thumbs);
     this.touch = new Touch(canvas);
-    this.touch.button(document.getElementById('tbNitro')!, 'ShiftLeft');
-    this.touch.button(document.getElementById('tbDrift')!, 'Space');
     this.sfx.set(this.save.sound, this.save.music);
     for (const ev of ['pointerdown', 'pointerup', 'keydown']) addEventListener(ev, () => this.sfx.unlock());
     onFirstInput(() => {
@@ -164,6 +161,7 @@ export class Game {
     });
     addEventListener('pagehide', () => this.store());
     this.resize();
+    this.benchmark();
     this.goals.check();
     this.offline();
   }
@@ -275,7 +273,6 @@ export class Game {
     this.comboT = 1;
     const v = Math.max(1, Math.round(d.coins * tier(this.save) * this.comboMul * 0.6));
     this.addMoney(this.fx.dropCoins(p.x, p.z, v));
-    this.car.nitro = Math.min(1, this.car.nitro + 0.035);
     this.fx.emit(p.x, 0.8, p.z, d.color, 6, 3 + sp * 0.2, 6);
     this.sfx.thump(clamp(sp / 14, 0.3, 1));
     if (d.model === 'hydrant') this.fx.fountain(p.x0, p.z0);
@@ -292,8 +289,15 @@ export class Game {
     if (d < 7) this.car.kick(5);
   }
 
-  onBreak(lost: Item[], v: number): void {
+  /** Трос порвався перед lost[0]; prev — остання річ, що лишилась (null — сама машина). */
+  onBreak(lost: Item[], v: number, prev: Item | null): void {
     const a = lost[0];
+    this.ropes.snap(prev, a);
+    // машину відпустило — її кидає вперед
+    const kg = lost.reduce((q, it) => q + KINDS[it.kind].kg, 0);
+    const push = 3 * (kg / (kg + this.st.pull));
+    this.car.vx += Math.sin(this.car.h) * push;
+    this.car.vz += Math.cos(this.car.h) * push;
     this.hud.toast(t('snapped'));
     this.sfx.snap();
     this.fx.shake = Math.min(1.2, this.fx.shake + 0.7);
@@ -315,7 +319,6 @@ export class Game {
     this.fx.confetti(x, 2, z);
     this.fx.shake = Math.min(1.2, this.fx.shake + 0.6);
     this.addMoney(this.fx.dropCoins(x, z, Math.max(10, value * 0.25)));
-    this.car.nitro = 1;
     this.goals.on('rival', 1);
   }
 
@@ -349,7 +352,7 @@ export class Game {
   onRobotDone(): void {
     this.hud.toast(t('robot_done'), '#e08a1c', 5);
     this.sfx.fanfare();
-    this.cine = { x: 0, z: -4, dist: 52, t: 9 };
+    this.cine = { x: 0, z: -17, dist: 56, t: 9 };
     this.addMoney(100 * tier(this.save) * 10);
     portal.happy();
   }
@@ -388,7 +391,7 @@ export class Game {
 
   // ------------------------------------------------------------ симуляція
   private control(): Control {
-    const c: Control = { dir: this.car.h, mag: 0, drift: key('Space'), nitro: key('ShiftLeft') || key('ShiftRight') };
+    const c: Control = { dir: this.car.h, mag: 0, brake: key('Space') };
     if (this.cine || (this.hud.modal && this.hud.modal !== 'garage')) return c;
     const s = this.touch;
     if (s.mag > 0) {
@@ -429,6 +432,7 @@ export class Game {
     this.collideCar();
     this.moved += Math.hypot(car.x - x0, car.z - z0);
     this.tail.update(dt, this);
+    if (this.tail.strain > 0.3) this.sfx.creak(this.tail.strain);
     this.traffic.update(dt, this);
     this.items.update(dt, this);
     this.props.update(dt, this);
@@ -442,19 +446,16 @@ export class Game {
       if (this.comboT <= 0) this.combo = 0;
     }
     const drift = car.drifting;
-    car.nitro = Math.min(1, car.nitro + dt * (car.boosting ? 0 : drift ? 0.22 : 0.05));
-    if (drift) this.goals.on('drift', Math.abs(car.vL) * dt);
 
     this.smokeT -= dt;
-    if (this.smokeT <= 0 && (drift || car.boosting)) {
+    if (this.smokeT <= 0 && drift) {
       this.smokeT = 0.045;
       const fx = Math.sin(car.h);
       const fz = Math.cos(car.h);
       for (const s of [-1, 1]) {
         const x = car.x - fx * 1.7 + fz * s;
         const z = car.z - fz * 1.7 - fx * s;
-        if (car.boosting) this.fx.emit(x, 0.9, z, Math.random() < 0.5 ? 0xff8a1c : 0xffd24a, 2, 1.5, 1.5, 0.5, -1, 0.35);
-        if (drift) this.fx.emit(x, 0.3, z, d === D.Winter ? 0xffffff : d === D.Desert ? 0xe6bd80 : 0xe8e4dc, 1, 0.6, 1.2, 0.42, -1.5, 0.45);
+        this.fx.emit(x, 0.3, z, d === D.Winter ? 0xffffff : d === D.Desert ? 0xe6bd80 : 0xe8e4dc, 1, 0.6, 1.2, 0.42, -1.5, 0.45);
       }
     }
     if (mf > 3.2 && this.mag > 0 && (this.heavyT -= dt) <= 0) {
@@ -574,29 +575,37 @@ export class Game {
       portal.happy();
       this.store();
     }
-    // коло гаража
+    // місце в гаражі
     const on = this.yard.onPad(car.x, car.z);
     if (!on) {
-      if (this.padDone) this.padDone = false;
-      else if (this.padOpen && this.hud.modal === 'garage') this.hud.close();
-      this.padOpen = false;
-    } else if (!this.padDone && !this.hud.modal && Math.abs(car.vF) < 4 && !this.cine) {
-      this.padOpen = true;
+      if (this.hud.modal === 'garage') this.hud.close();
+      this.padDone = false;
+    } else if (!this.padDone && !this.hud.modal && Math.abs(car.vF) < 6 && !this.cine && !this.yard.selling) {
+      this.toGarage = false;
       this.hud.openGarage();
     }
   }
-  private padOpen = false;
+
+  /** Кнопка з ключем: прокачка лише в гаражі, тож вона вмикає стрілку туди. На колі — відкриває. */
+  garageButton(): void {
+    if (this.hud.modal === 'garage') this.hud.close();
+    else if (this.yard.onPad(this.car.x, this.car.z)) this.hud.openGarage();
+    else {
+      this.toGarage = !this.toGarage;
+      if (this.toGarage) this.hud.toast(t('to_garage'), '#3d8bff', 2.2);
+    }
+  }
 
   // ------------------------------------------------------------ кадр
   render(dt: number, a: number): void {
     if (tap('KeyR')) this.tail.releaseAll(this);
     if (tap('Escape')) this.hud.close();
-    if (tap('KeyE') || tap('KeyG')) this.hud.modal === 'garage' ? this.hud.close() : this.hud.openGarage();
+    if (tap('KeyE') || tap('KeyG')) this.garageButton();
     if (tap('KeyM')) {
       this.save.sound = this.save.music = !this.save.sound;
       this.sfx.set(this.save.sound, this.save.music);
     }
-    for (let i = 1; i <= 6; i++) if (tap(`Digit${i}`)) this.hud.digit(i);
+    for (let i = 1; i <= 5; i++) if (tap(`Digit${i}`)) this.hud.digit(i);
     endFrame();
 
     const car = this.car;
@@ -606,7 +615,7 @@ export class Game {
     this.yard.sync(dt, this.time, this);
     this.props.sync(this.view);
     this.peds.sync(dt, this.view, car, () => this.sfx.yelp());
-    this.syncRopes();
+    this.syncRopes(dt);
     this.marks();
     this.updateCamera(dt);
     this.fx.update(dt, this.camera, car, districtAt(car.x, car.z) === D.Winter, this.time, (v) => {
@@ -617,13 +626,13 @@ export class Game {
     this.hints(dt);
     this.hud.update(dt);
     const sp = Math.hypot(car.vx, car.vz);
-    this.sfx.update(clamp(sp / 30, 0, 1), this.mag, car.boosting, car.drifting ? clamp(Math.abs(car.vL) / 12, 0.3, 1) : 0);
+    this.sfx.update(clamp(sp / 30, 0, 1), this.mag, car.drifting ? clamp(Math.abs(car.vL) / 12, 0.3, 1) : 0);
     this.renderer.render(this.scene, this.camera);
 
     this.adT -= dt;
     if ((this.slowT -= dt) <= 0) {
       this.slowT = 0.1;
-      this.target = this.yard.selling ? null : this.goals.target();
+      this.target = this.yard.selling ? null : this.toGarage ? YARD.pad : this.goals.target();
       this.hud.slow();
     }
     if ((this.saveT -= dt) <= 0) {
@@ -631,6 +640,28 @@ export class Game {
       this.store();
     }
     this.measure(dt);
+  }
+
+  /** Перед стартом міряємо, за скільки відеокарта малює кадр, і одразу ставимо роздільність, яку вона тягне. */
+  private benchmark(): void {
+    const r = this.renderer;
+    const gl = r.getContext();
+    const px = new Uint8Array(4);
+    this.updateCamera(0);
+    const frame = () => {
+      const t0 = performance.now();
+      r.render(this.scene, this.camera);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // чекаємо, поки GPU домалює
+      return performance.now() - t0;
+    };
+    frame();
+    frame();
+    const ms = [frame(), frame(), frame(), frame(), frame()].sort((a, b) => a - b)[2];
+    if (ms > 10) {
+      r.setPixelRatio(Math.max(0.75, r.getPixelRatio() * Math.sqrt(10 / ms)));
+      this.resize();
+    }
+    if (ms > 30) this.sun.castShadow = false;
   }
 
   /** FPS і автоякість: якщо пристрій не тягне — зменшуємо роздільність, потім вимикаємо тіні. */
@@ -643,11 +674,12 @@ export class Game {
     this.fpsT = 0;
     if (DEV) {
       const i = this.renderer.info.render;
-      this.hud.fps(`${Math.round(fps)} FPS · ${i.calls} dc · ${Math.round(i.triangles / 1000)}k tri`);
+      this.hud.fps(`${Math.round(fps)} FPS · ${i.calls} dc · ${Math.round(i.triangles / 1000)}k tri · ×${this.renderer.getPixelRatio().toFixed(2)}`);
     }
-    if (document.hidden || this.time < 4) return;
+    // рівно 10 — це стеля dt: вкладку пригальмував браузер, а не відеокарта
+    if (document.hidden || this.time < 4 || fps < 10.5) return;
     this.slowSec = fps < 42 ? this.slowSec + 1 : 0;
-    if (this.slowSec < 3) return;
+    if (this.slowSec < 2) return;
     this.slowSec = 0;
     const pr = this.renderer.getPixelRatio();
     if (this.sun.castShadow && pr <= 1) this.sun.castShadow = false;
@@ -657,36 +689,11 @@ export class Game {
     }
   }
 
-  private syncRopes(): void {
+  private syncRopes(dt: number): void {
     const m = this.car.mesh;
-    const h = m.rotation.y;
-    let ax = m.position.x - Math.sin(h) * (HITCH_BACK + 0.05);
-    let ay = m.position.y + 2.1;
-    let az = m.position.z - Math.cos(h) * (HITCH_BACK + 0.05);
-    let n = 0;
-    for (const it of this.tail.links) {
-      if (n >= ROPES) break;
-      const k = KINDS[it.kind];
-      const sx = Math.sin(it.yaw);
-      const sz = Math.cos(it.yaw);
-      const hh = k.half * 0.95;
-      const bx = it.rx + sx * hh;
-      const by = it.ry + k.hitchY;
-      const bz = it.rz + sz * hh;
-      const d = this.dummy;
-      d.position.set(ax, ay, az);
-      d.lookAt(bx, by, bz);
-      d.scale.set(1, 1, Math.hypot(bx - ax, by - ay, bz - az));
-      d.updateMatrix();
-      this.ropes.setMatrixAt(n++, d.matrix);
-      ax = it.rx - sx * hh;
-      ay = by;
-      az = it.rz - sz * hh;
-    }
-    this.ropes.count = n;
-    if (n) this.ropes.instanceMatrix.needsUpdate = true;
+    this.ropes.sync(dt, this);
     this.blob.position.set(m.position.x, groundY(m.position.x, m.position.z) + 0.07, m.position.z);
-    this.blob.rotation.y = h;
+    this.blob.rotation.y = m.rotation.y;
   }
 
   /** Сліди шин на заносі. */
@@ -713,7 +720,7 @@ export class Game {
     const asp = this.camera.aspect;
     // На вертикальному екрані кадр вузький: відсуваємо камеру, щоб було видно боки
     const portrait = asp < 1 ? Math.pow(1 / asp, 0.88) : 1;
-    let want = (25 + 1.9 * Math.sqrt(this.tail.length) + (this.car.boosting ? 4 : 0)) * portrait;
+    let want = (25 + 1.9 * Math.sqrt(this.tail.length)) * portrait;
     // Що довший хвіст, то вище камера: це й показник прогресу
     const look = portrait > 1 ? 0.28 : 0.38;
     let fx = car.x + this.car.vx * look;
@@ -736,7 +743,7 @@ export class Game {
       want = this.cine.dist * Math.min(1.35, portrait);
       speed = 3;
       if ((this.cine.t -= dt) <= 0) this.cine = null;
-    } else if (this.yard.inside) {
+    } else if (this.yard.inside && (this.yard.selling || !this.yard.onPad(car.x, car.z))) {
       // у дворі — щоб було видно і прес, і робота
       fx = lerp(fx, 0, 0.5);
       fz = lerp(fz, -12, 0.74);
@@ -804,11 +811,11 @@ export class Game {
     const x = ((this.v3.x + 1) / 2) * W;
     const y = ((1 - this.v3.y) / 2) * H;
     const top = W <= 700 ? 150 : 96;
-    const low = W <= 700 ? 150 : 84;
+    const low = 84;
     const px = 46;
     if (x > px && x < W - px && y > top && y < H - 60) {
       this.marker.visible = true;
-      this.marker.position.set(g.x, 4.6 + Math.sin(this.time * 5) * 0.4, g.z);
+      this.marker.position.set(g.x, (g === YARD.pad ? this.yard.markerY : 4.6) + Math.sin(this.time * 5) * 0.4, g.z);
       this.marker.rotation.y += dt * 2.5;
       return this.hud.pointer(null);
     }
@@ -818,7 +825,7 @@ export class Game {
     const dy = y - cy;
     const k = Math.min((dx > 0 ? W - px - cx : cx - px) / Math.abs(dx || 1), (dy > 0 ? H - low - cy : cy - top) / Math.abs(dy || 1));
     const dist = Math.hypot(g.x - this.car.x, g.z - this.car.z);
-    this.hud.pointer({ x: cx + dx * k, y: cy + dy * k, a: Math.atan2(dx, -dy), text: `${Math.round(dist)} м` });
+    this.hud.pointer({ x: cx + dx * k, y: cy + dy * k, a: Math.atan2(dx, -dy), text: `${Math.round(dist)} ${lang === 'uk' ? 'м' : 'm'}` });
   }
 
   private hints(dt: number): void {
@@ -834,7 +841,10 @@ export class Game {
 }
 
 async function boot(): Promise<void> {
-  await Promise.all([portal.init(), loadModels()]);
+  loadProgress(0.2);
+  await Promise.all([portal.init(), loadModels((p) => loadProgress(0.2 + p * 0.6))]);
+  loadProgress(0.8);
+  await new Promise((r) => setTimeout(r, 40)); // дати екрану завантаження домалюватись: далі кадр надовго зайнятий
   setLang(loadSave().lang);
   const game = new Game();
   if (DEV) (window as unknown as { game: Game }).game = game;
@@ -857,7 +867,7 @@ async function boot(): Promise<void> {
     game.render(dt, acc / STEP);
     if (first) {
       first = false;
-      document.getElementById('loader')?.remove();
+      loadDone();
     }
   };
   requestAnimationFrame(frame);

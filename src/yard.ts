@@ -1,6 +1,6 @@
 // Звалище: магніт знімає речі з хвоста → прес чавить → куб їде конвеєром → летить у робота, і той росте.
 import * as THREE from 'three';
-import { buildMaterial, model } from './assets';
+import { buildMaterial, cutawayMaterial, model } from './assets';
 import { ROBOT, robotNeed } from './economy';
 import { GOLD, IS, KINDS, type Item } from './items';
 import { YARD, inSell } from './layout';
@@ -15,6 +15,9 @@ const ROBOT_SCALE = 0.85;
 const ROBOT_BASE = 0.62;
 const ROBOT_H = 14.8 * ROBOT_SCALE;
 const CUBES = 60;
+/** Висота зрізу гаража: закритий (вище даху) і відкритий (лише стіни). */
+const ROOF = 7;
+const ROOF_CUT = 3.4;
 
 interface Flying {
   it: Item;
@@ -54,6 +57,9 @@ export class Yard {
   private robot = new THREE.Group();
   private arms: THREE.Group[] = [];
   private pad: THREE.Mesh;
+  private garage: THREE.Mesh;
+  private uCut = { value: ROOF };
+  private arrows: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private next = 0;
   private streak = 0;
   private total = 0;
@@ -81,7 +87,8 @@ export class Yard {
     }
     this.magnet = put('magnet', press.x, 9.4, press.z);
     this.crane = put('crane', crane.x, 0.1, crane.z);
-    put('garage', garage.x, 0.1, garage.z);
+    this.garage = put('garage', garage.x, 0.1, garage.z);
+    this.garage.material = cutawayMaterial(this.uCut);
     const belt = put('conveyor', (press.x + 2.4 + robot.x - 4.4) / 2, 0.1, press.z);
     belt.scale.x = robot.x - 4.4 - (press.x + 2.4);
 
@@ -111,15 +118,29 @@ export class Yard {
     scene.add(this.cubeMesh);
 
     this.pad = new THREE.Mesh(
-      new THREE.RingGeometry(pad.r - 0.7, pad.r, 40).rotateX(-Math.PI / 2),
+      new THREE.RingGeometry(2.2, 2.8, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2).scale(1.75, 1, 1.45),
       new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.9, depthWrite: false }),
     );
-    this.pad.position.set(pad.x, 0.2, pad.z);
+    this.pad.position.set(pad.x, 0.26, pad.z);
     scene.add(this.pad);
+    // стрілки на землі, що біжать у ворота гаража
+    const tri = new THREE.Shape([[-1.7, 0], [0, 1.5], [1.7, 0], [1.7, 0.85], [0, 2.35], [-1.7, 0.85]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const ag = new THREE.ShapeGeometry(tri).rotateX(-Math.PI / 2);
+    for (let k = 0; k < 4; k++) {
+      const a = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, depthWrite: false }));
+      a.position.set(pad.x, 0.24, 1.6 - k * 2.1);
+      scene.add(a);
+      this.arrows.push(a);
+    }
+  }
+
+  /** Вказівник над гаражем: над дахом, а коли дах знято — над самим місцем. */
+  get markerY(): number {
+    return this.uCut.value + 1.6;
   }
 
   onPad(x: number, z: number): boolean {
-    return Math.hypot(x - YARD.pad.x, z - YARD.pad.z) < YARD.pad.r + 1;
+    return Math.abs(x - YARD.pad.x) < 4.2 && Math.abs(z - YARD.pad.z) < 2.7;
   }
 
   /** Куди на роботі зараз кладуться куби (частка висоти 0..1). */
@@ -142,7 +163,9 @@ export class Yard {
 
   update(dt: number, g: Game): void {
     const tail = g.tail;
-    this.inside = inSell(g.car.x, g.car.z);
+    // гараж — теж двір: хвіст продається до кінця, навіть якщо машина вже заїхала всередину
+    const { x, z } = g.car;
+    this.inside = inSell(x, z) || (Math.abs(x - YARD.pad.x) < 5 && z < -3 && z > -15);
     this.selling = this.inside && tail.links.length > 0;
     if (this.selling) {
       this.next -= dt;
@@ -274,6 +297,12 @@ export class Yard {
     this.magnet.rotation.y = time * (0.4 + this.hum * 5);
     this.crane.rotation.y = -0.1 + Math.sin(time * 0.35) * 0.55;
     this.pad.scale.setScalar(1 + Math.sin(time * 4) * 0.04);
+    // дах знімається, коли машина під'їжджає; стрілки яскраві, коли є що купити
+    const near = Math.hypot(g.car.x - YARD.pad.x, g.car.z - YARD.pad.z) < 15;
+    this.uCut.value += ((near ? ROOF_CUT : ROOF) - this.uCut.value) * Math.min(1, 5 * dt);
+    this.garage.castShadow = this.uCut.value > 5;
+    const glow = g.toGarage || g.canUpgrade() ? 1 : 0.35;
+    this.arrows.forEach((a, k) => (a.material.opacity = glow * (0.3 + 0.7 * Math.max(0, Math.sin(time * 6 - k * 1.1)))));
 
     if (!this.finale) {
       const want = ROBOT_BASE + this.progress(g) * ROBOT_H;

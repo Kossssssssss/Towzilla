@@ -23,11 +23,4 @@ export const tap = (c: string) => pressed.has(c);
 export const endFrame = () => pressed.clear();
 /** Звук у браузері можна ввімкнути лише після першої дії гравця. */
 export const onFirstInput = (f: () => void) => firstInput.push(f);
-/** Віртуальні клавіші для сенсорних кнопок. */
-export function hold(c: string, on: boolean): void {
-  if (on) {
-    if (!down.has(c)) pressed.add(c);
-    down.add(c);
-  } else down.delete(c);
-}
 export const press = (c: string) => pressed.add(c);

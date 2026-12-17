@@ -2,7 +2,6 @@
 //   Палець: торкнись будь-де й тягни, джойстик з'являється під пальцем і їде за ним.
 //   Миша: тримай кнопку — машина їде до курсора.
 import { MOBILE } from './config';
-import { hold } from './input';
 
 const R = 58; // радіус ходу джойстика, px
 const DEAD = 0.14;
@@ -43,7 +42,6 @@ export class Touch {
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') {
         if (e.button === 0) this.mouse = { x: e.clientX, y: e.clientY };
-        if (e.button === 2) hold('ShiftLeft', true);
         return;
       }
       this.enable();
@@ -65,27 +63,13 @@ export class Touch {
       else if (this.mouse && e.pointerType === 'mouse') this.mouse = { x: e.clientX, y: e.clientY };
     });
     const end = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') {
-        if (e.button === 0) this.mouse = null;
-        if (e.button === 2) hold('ShiftLeft', false);
-      }
+      if (e.pointerType === 'mouse' && e.button === 0) this.mouse = null;
       if (e.pointerId === this.id) this.release();
     };
     addEventListener('pointerup', end);
     addEventListener('pointercancel', end);
     addEventListener('blur', () => this.release());
     addEventListener('contextmenu', (e) => e.preventDefault());
-  }
-
-  /** Кнопка на екрані = віртуальна клавіша, поки палець її тримає. */
-  button(el: HTMLElement, code: string): void {
-    const set = (v: boolean) => (e: Event) => {
-      e.preventDefault();
-      hold(code, v);
-      el.classList.toggle('down', v);
-    };
-    el.addEventListener('pointerdown', set(true));
-    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, set(false));
   }
 
   release(): void {

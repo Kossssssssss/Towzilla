@@ -11,8 +11,8 @@ export interface Control {
   /** Куди їхати (кут у світі) і наскільки сильно 0..1. */
   dir: number;
   mag: number;
-  drift: boolean;
-  nitro: boolean;
+  /** Ручник: гальмує, а в повороті зриває в занос. */
+  brake: boolean;
 }
 
 /** Корпус як два кола: [зсув уздовж, радіус]. */
@@ -30,9 +30,6 @@ export class Car {
   vF = 0;
   vL = 0;
   w = 0;
-  /** Заряд нітро 0..1 і чи горить зараз. */
-  nitro = 1;
-  boosting = false;
   mesh = new THREE.Group();
   hover = false;
   private ox = 0;
@@ -96,23 +93,22 @@ export class Car {
     let vF = this.vx * fx + this.vz * fz;
     let vL = this.vx * fz - this.vz * fx;
 
-    // нітро: кнопка тримається, заряд тане; порожній має набратись хоч трохи
-    if (c.nitro && this.nitro > (this.boosting ? 0 : 0.15) && c.mag > 0) {
-      this.boosting = true;
-      this.nitro = Math.max(0, this.nitro - dt / s.nitroTime);
-      if (!this.nitro) this.boosting = false;
-    } else this.boosting = false;
-
     const heavy = 1 / Math.sqrt(mf);
-    const top = Math.max(9, s.maxSpeed * heavy) * (this.boosting ? s.nitroPow : 1);
-    const acc = Math.max(10, s.accel * lerp(heavy, 1, 0.3)) * (this.boosting ? 2.2 : 1);
+    const top = Math.max(9, s.maxSpeed * heavy);
+    const acc = Math.max(10, s.accel * lerp(heavy, 1, 0.3));
 
     let diff = 0;
-    if (c.mag > 0) {
-      diff = wrapAngle(c.dir - this.h);
-      const ad = Math.abs(diff);
+    if (c.mag > 0) diff = wrapAngle(c.dir - this.h);
+    const ad = Math.abs(diff);
+    if (c.brake) {
+      // прямо — гальмуємо різко; поки повертаємо чи ковзаємо боком — м'яко, щоб занос тягнувся
+      const slide = clamp(Math.max(ad / 0.7, Math.abs(vL) / 6), 0, 1);
+      if (c.mag > 0) vF += Math.abs(vL) * 0.9 * dt;
+      const dec = lerp(26, 3, slide) * dt;
+      vF = Math.abs(vF) <= dec ? 0 : vF - Math.sign(vF) * dec;
+    } else if (c.mag > 0) {
       // прямо — повний газ; що крутіше — скидаємо швидкість, щоб не кружляти довкола цілі
-      const want = top * c.mag * (c.drift ? Math.max(0.6, Math.cos(diff)) : lerp(1, 0.2, smooth(clamp((ad - 0.35) / 1.05, 0, 1))));
+      const want = top * c.mag * lerp(1, 0.2, smooth(clamp((ad - 0.35) / 1.05, 0, 1)));
       if (vF < want) vF = Math.min(want, vF + acc * dt);
       else vF += (want - vF) * Math.min(1, (ad > 0.6 ? 6 : 1.6) * dt);
     } else {
@@ -122,17 +118,15 @@ export class Car {
 
     // кермо: швидко наводиться й не коливається
     const sp = Math.abs(vF);
-    const maxW = t.turn * (c.drift ? 1.35 : 1) * lerp(0.75, 1, clamp(sp / 7, 0, 1)) * lerp(1, 0.82, clamp((sp - 20) / 20, 0, 1));
+    const maxW = t.turn * (c.brake ? 1.35 * clamp(Math.hypot(vF, vL) / 4, 0, 1) : 1) * lerp(0.75, 1, clamp(sp / 7, 0, 1)) * lerp(1, 0.82, clamp((sp - 20) / 20, 0, 1));
     const wantW = c.mag > 0 ? clamp(diff * 7, -maxW, maxW) : 0;
     this.w += (wantW - this.w) * Math.min(1, 14 * dt);
     this.h = wrapAngle(this.h + this.w * dt);
 
     // на великій швидкості крутий поворот сам зривається в легкий занос
     const hard = clamp((Math.abs(this.w) - 2) / 1.5, 0, 1) * clamp((sp - 14) / 10, 0, 1);
-    const grip = (c.drift ? t.driftGrip : lerp(t.grip, t.grip * 0.45, hard)) * slip;
+    const grip = (c.brake ? t.driftGrip : lerp(t.grip, t.grip * 0.45, hard)) * slip;
     vL *= Math.exp(-grip * dt);
-    // занос не з'їдає швидкість повністю: частина бічної переходить уперед
-    if (c.drift) vF += Math.abs(vL) * 0.35 * dt;
 
     this.vx = fx * vF + fz * vL;
     this.vz = fz * vF - fx * vL;
@@ -143,7 +137,7 @@ export class Car {
   }
 
   get drifting(): boolean {
-    return Math.abs(this.vL) > 4.5 && Math.abs(this.vF) > 4;
+    return Math.abs(this.vL) > 2.5 && Math.hypot(this.vF, this.vL) > 6;
   }
 
   /** a — частка кроку фізики між кадрами: рух плавний і на 144 Гц. */

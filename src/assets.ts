@@ -25,8 +25,8 @@ function bake(mesh: THREE.Mesh, toRoot: THREE.Matrix4): THREE.BufferGeometry {
   return g;
 }
 
-export async function loadModels(): Promise<void> {
-  const gltf = await new GLTFLoader().loadAsync(url);
+export async function loadModels(progress: (p: number) => void): Promise<void> {
+  const gltf = await new GLTFLoader().loadAsync(url, (e) => progress(e.total ? Math.min(1, e.loaded / e.total) : 0.5));
   gltf.scene.updateMatrixWorld(true);
   for (const root of gltf.scene.children) {
     const toRoot = root.matrixWorld.clone().invert();
@@ -108,6 +108,13 @@ export function itemMaterial(): THREE.MeshLambertMaterial {
     );
   };
   m.customProgramCacheKey = () => 'gold';
+  return m;
+}
+
+/** Гараж: усе вище uCut не малюється — дах «знімається», коли машина поруч. */
+export function cutawayMaterial(uCut: { value: number }): THREE.Material {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  withWorldPos(m, { uCut }, 'uniform float uCut;\n', 'if (vW.y > uCut) discard;');
   return m;
 }
 

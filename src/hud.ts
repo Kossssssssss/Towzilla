@@ -12,12 +12,10 @@ const ICON: Record<string, string> = {
   engine: svg('<path d="M4 17a9 9 0 1 1 16 0"/><path d="M12 14l4-5"/><circle cx="12" cy="14.5" r="1.6" fill="currentColor"/>'),
   magnet: svg('<path d="M5 4v8a7 7 0 0 0 14 0V4h-4.5v8a2.5 2.5 0 0 1-5 0V4z"/><path d="M5 8h4.5M14.5 8H19"/>'),
   press: svg('<path d="M4 3h16v5H4zM12 8v3"/><rect x="7" y="11" width="10" height="4" fill="currentColor"/><path d="M3 20h18"/>'),
-  nitro: svg('<path d="M13 2c1 4-4 6-4 10a3 3 0 0 0 6 .5c.5-1 .2-2 0-3 3 1.500 4 4 4 6a7 7 0 0 1-14 0C5 9 11 8 13 2z" fill="currentColor"/>'),
   helper: svg('<path d="M2 16V9h8v7M10 11h5l3 3h3v2"/><circle cx="6" cy="17.500" r="2"/><circle cx="17" cy="17.500" r="2"/><path d="M4 9l-2-5"/>'),
   robot: svg('<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1" fill="currentColor"/><circle cx="9" cy="13" r="1.4" fill="currentColor"/><circle cx="15" cy="13" r="1.4" fill="currentColor"/><path d="M9 17h6"/>'),
   wrench: svg('<path d="M14.500 6.500a4.500 4.500 0 0 0-6 5.700L3 17.700 6.300 21l5.500-5.500a4.500 4.500 0 0 0 5.700-6L14.500 12.500l-3-3z" fill="currentColor"/>'),
   gear: svg('<circle cx="12" cy="12" r="3.200"/><path d="M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100"/>'),
-  drift: svg('<path d="M4 20c9 0 5-12 14-13"/><path d="M14 3l5 4-4 5"/>'),
   ad: svg('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>'),
 };
 
@@ -53,8 +51,6 @@ export class Hud {
         <div id="tail"><div class="th"><span></span><b></b></div><div class="bar"><i></i></div></div>
         <div id="combo"><b></b><span></span><div class="bar"><i></i></div></div>
         <div id="ptr"><div class="ar"></div><span></span></div>
-        <button id="tbDrift" class="tb">${ICON.drift}<span></span></button>
-        <button id="tbNitro" class="tb"><svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45"/><circle cx="50" cy="50" r="45" class="v"/></svg>${ICON.nitro}<span></span></button>
       </div>
       <div id="toast"></div>
       <div id="hint"></div>
@@ -67,7 +63,7 @@ export class Hud {
         f();
         (e.currentTarget as HTMLElement).blur();
       });
-    on('bGarage', () => (this.modal === 'garage' ? this.close() : this.openGarage()));
+    on('bGarage', () => this.g.garageButton());
     on('bGear', () => (this.modal === 'settings' ? this.close() : this.open('settings')));
     on('bX2', () => {
       $('bX2').style.display = 'none';
@@ -83,8 +79,6 @@ export class Hud {
 
   /** Написи, які залежать від мови. */
   private texts(): void {
-    $('tbDrift').querySelector('span')!.textContent = t('drift');
-    $('tbNitro').querySelector('span')!.textContent = t('boost');
     $('tail').querySelector('span')!.textContent = t('tail');
     $('title').textContent = t('title');
     $('bX2').querySelector('span')!.textContent = t('x2');
@@ -206,7 +200,7 @@ export class Hud {
     this.draw();
   }
 
-  /** Клавіші 1–6 купують прокачку, коли гараж відкритий. */
+  /** Клавіші 1–5 купують прокачку, коли гараж відкритий. */
   digit(n: number): void {
     if (this.modal === 'garage' && this.tab === 'up' && UPGRADES[n - 1]) this.g.buyUpgrade(UPGRADES[n - 1].id);
     this.draw();
@@ -229,10 +223,6 @@ export class Hud {
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) $('toast').classList.remove('show');
     if (this.saleT > 0 && (this.saleT -= dt) <= 0) $('sale').classList.remove('show');
 
-    const nit = $('tbNitro');
-    nit.style.setProperty('--n', String(g.car.nitro));
-    nit.classList.toggle('on', g.car.boosting);
-    nit.classList.toggle('low', g.car.nitro < 0.15);
     if (this.goalFlash > 0 && (this.goalFlash -= dt) <= 0) $('goal').classList.remove('done');
   }
 
@@ -260,6 +250,7 @@ export class Hud {
       (c.querySelector('.bar i') as HTMLElement).style.width = `${g.comboT * 100}%`;
     }
     $('bGarage').classList.toggle('can', g.canUpgrade());
+    $('bGarage').classList.toggle('on', g.toGarage);
 
     const v = g.goals.view();
     const key = `${v.text}|${v.label}|${v.reward}`;

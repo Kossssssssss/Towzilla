@@ -47,17 +47,6 @@ canvas#c {
   height: 100%;
   touch-action: none;
 }
-#loader {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28px;
-  background: #9fd3f0;
-  text-shadow: 0 3px 0 #3d7fd9;
-  z-index: 50;
-}
 .coin {
   flex: none;
   width: 1.15em;
@@ -214,6 +203,10 @@ canvas#c {
   box-shadow: 0 4px 0 #1f9440;
   animation: pulse 1s infinite;
 }
+#bGarage.on {
+  background: var(--blue);
+  box-shadow: 0 4px 0 #2562bd;
+}
 #bGarage em {
   display: none;
   position: absolute;
@@ -335,93 +328,9 @@ canvas#c {
   white-space: nowrap;
 }
 
-/* ------------------------------------------------ нітро й дрифт: кнопки на телефоні, індикатор на ПК */
-.tb {
-  position: absolute;
-  border-radius: 50%;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  touch-action: none;
-  background: var(--panel);
-}
-.tb span {
-  font-size: 11px;
-  margin-top: 1px;
-}
-#tbNitro {
-  right: calc(20px + var(--sr));
-  bottom: calc(20px + var(--sb));
-  width: 78px;
-  height: 78px;
-}
-#tbNitro > svg:not(.ring) {
-  width: 32px;
-  height: 32px;
-  color: #ffb03a;
-}
-#tbNitro .ring {
-  position: absolute;
-  inset: 0;
-  transform: rotate(-90deg);
-}
-#tbNitro circle {
-  fill: none;
-  stroke: rgba(0, 0, 0, 0.35);
-  stroke-width: 9;
-}
-#tbNitro .v {
-  stroke: #ffa424;
-  stroke-dasharray: 283;
-  stroke-dashoffset: calc(283 * (1 - var(--n, 1)));
-}
-#tbNitro.on {
-  background: rgba(240, 110, 20, 0.95);
-}
-#tbNitro.low {
-  opacity: 0.6;
-}
-#tbDrift {
-  display: none;
-}
+/* ------------------------------------------------ джойстик */
 #stick {
   display: none;
-}
-body.touch .tb {
-  pointer-events: auto;
-}
-body.touch #tbNitro {
-  right: calc(22px + var(--sr));
-  bottom: calc(26px + var(--sb));
-  width: 100px;
-  height: 100px;
-  background: rgba(235, 110, 25, 0.82);
-}
-body.touch #tbNitro > svg:not(.ring) {
-  width: 42px;
-  height: 42px;
-  color: #fff;
-}
-body.touch #tbNitro .v {
-  stroke: #ffe27a;
-}
-body.touch #tbDrift {
-  display: flex;
-  right: calc(132px + var(--sr));
-  bottom: calc(20px + var(--sb));
-  width: 78px;
-  height: 78px;
-  background: rgba(61, 139, 255, 0.82);
-}
-#tbDrift svg {
-  width: 32px;
-  height: 32px;
-}
-.tb.down {
-  transform: scale(0.9);
-  filter: brightness(1.25);
 }
 body.touch #stick {
   position: fixed;
@@ -759,9 +668,6 @@ body.touch #stick.on {
 .u-press {
   --k: #2ea84f;
 }
-.u-nitro {
-  --k: #f08a1c;
-}
 .u-helper {
   --k: #2aa5a0;
 }
@@ -905,6 +811,9 @@ body.touch #stick.on {
     max-width: 420px;
     padding: 6px 12px 8px;
   }
+  #goal.done {
+    transform: translateX(-50%) scale(1.02);
+  }
   #goal img {
     width: 38px;
     height: 38px;
@@ -916,10 +825,8 @@ body.touch #stick.on {
     font-size: 15px;
   }
   #tail {
-    width: 142px;
-    padding: 7px 11px 10px;
-    margin-left: 0;
-    left: calc(12px + var(--sl));
+    width: 220px;
+    margin-left: -110px;
   }
   #tail .th {
     font-size: 14px;
@@ -948,7 +855,7 @@ body.touch #stick.on {
   }
   #hint {
     font-size: 16px;
-    bottom: calc(150px + var(--sb));
+    bottom: calc(90px + var(--sb));
     padding: 10px 16px;
   }
   .ft {
@@ -1034,17 +941,6 @@ body.touch #stick.on {
     font-size: 16px;
     padding: 8px 16px;
     bottom: calc(66px + var(--sb));
-  }
-  body.touch #tbNitro {
-    width: 88px;
-    height: 88px;
-    bottom: calc(18px + var(--sb));
-  }
-  body.touch #tbDrift {
-    width: 70px;
-    height: 70px;
-    right: calc(120px + var(--sr));
-    bottom: calc(14px + var(--sb));
   }
   #box {
     padding: 10px 12px;

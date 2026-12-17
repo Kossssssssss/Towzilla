@@ -17,7 +17,6 @@ export class Sfx {
   private noise!: AudioBuffer;
   private eng?: OscillatorNode;
   private engG?: GainNode;
-  private whoosh?: GainNode;
   private screech?: GainNode;
   private last: Record<string, number> = {};
   private stepAt = 0;
@@ -54,7 +53,7 @@ export class Sfx {
     osc.start();
     this.eng = osc;
     this.engG = g;
-    // постійні шуми: нітро й вереск шин (гучність керується щокадру)
+    // постійний шум: вереск шин (гучність керується щокадру)
     const loop = (freq: number, q: number) => {
       const s = ctx.createBufferSource();
       s.buffer = this.noise;
@@ -69,7 +68,6 @@ export class Sfx {
       s.start();
       return v;
     };
-    this.whoosh = loop(700, 0.6);
     this.screech = loop(2100, 6);
     this.stepAt = ctx.currentTime + 0.2;
     this.set(this.sound, this.music);
@@ -156,6 +154,13 @@ export class Sfx {
     this.tone(c, 1300, 120, 0.4, 0.35, 'triangle');
     this.tone(c, 90, 40, 0.3, 0.5);
   }
+  /** Трос рипить від натягу: що ближче до розриву, то вище. */
+  creak(s: number): void {
+    const c = this.ok('creak', 0.16 - 0.08 * s);
+    if (!c) return;
+    const f = 140 + 260 * s + Math.random() * 40;
+    this.tone(c, f, f * 1.25, 0.07, 0.05 + 0.1 * s, 'sawtooth');
+  }
   boom(): void {
     const c = this.ok('boom', 0.06);
     if (!c) return;
@@ -208,14 +213,13 @@ export class Sfx {
     this.tone(c, f * 1.7, f * 0.9, 0.16, 0.1, 'triangle', 0.1);
   }
 
-  /** Щокадру: двигун, нітро, шини й музика. */
-  update(speed01: number, throttle: number, boost: boolean, drift: number): void {
+  /** Щокадру: двигун, шини й музика. */
+  update(speed01: number, throttle: number, drift: number): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || !this.eng || !this.engG) return;
     const t = ctx.currentTime;
-    this.eng.frequency.setTargetAtTime(42 + speed01 * 95 + throttle * 12 + (boost ? 40 : 0), t, 0.08);
+    this.eng.frequency.setTargetAtTime(42 + speed01 * 95 + throttle * 12, t, 0.08);
     this.engG.gain.setTargetAtTime(0.04 + 0.04 * throttle, t, 0.1);
-    this.whoosh!.gain.setTargetAtTime(boost ? 0.3 : 0, t, 0.08);
     this.screech!.gain.setTargetAtTime(0.14 * drift, t, 0.05);
     if (this.stepAt < t - 0.5) this.stepAt = t;
     while (this.stepAt < t + 0.12) {

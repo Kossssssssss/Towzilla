@@ -52,7 +52,8 @@ export const YARD = {
   press: { x: -12.2, z: -10 },
   robot: { x: 0, z: -10 },
   garage: { x: 11.6, z: -11 },
-  pad: { x: 11.6, z: -1.5, r: 3.4 },
+  /** Місце всередині гаража, де відкривається прокачка. */
+  pad: { x: 11.4, z: -10.2 },
   crane: { x: -6.4, z: -15.2 },
 };
 export const inSell = (x: number, z: number) => x > YARD.sell.x0 && x < YARD.sell.x1 && z > YARD.sell.z0 && z < YARD.sell.z1;
